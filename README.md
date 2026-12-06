@@ -4,6 +4,8 @@ Desktop installer and updater for Antigravity Desktop and Antigravity IDE on Lin
 
 Drop a `.tar.gz` archive to install or replace an existing installation, with automatic icon, symlink, and desktop entry setup.
 
+![agy-updater preview](assets/preview.jpg)
+
 ## Install
 
 ### Quick Install (curl)
