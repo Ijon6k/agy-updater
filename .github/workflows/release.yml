@@ -1,0 +1,148 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+      - '[0-9]+.[0-9]+*'
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            deb_arch: amd64
+            rpm_arch: x86_64
+            appimage_arch: x86_64
+            runner: ubuntu-22.04
+            target: x86_64-unknown-linux-gnu
+          - arch: aarch64
+            deb_arch: arm64
+            rpm_arch: aarch64
+            appimage_arch: aarch64
+            runner: ubuntu-22.04-arm
+            target: aarch64-unknown-linux-gnu
+
+    runs-on: ${{ matrix.runner }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            pkg-config \
+            libxkbcommon-dev \
+            libwayland-dev \
+            libx11-dev \
+            libxcursor-dev \
+            libxi-dev \
+            libxrandr-dev \
+            libfontconfig1-dev \
+            libfreetype-dev \
+            file \
+            rpm
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Run tests
+        run: cargo test --locked
+
+      - name: Build release binary
+        run: cargo build --release --locked --target ${{ matrix.target }}
+
+      - name: Package .tar.gz
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          PKG="agy-updater-${TAG}-linux-${{ matrix.arch }}"
+          mkdir -p "dist/${PKG}"
+          cp "target/${{ matrix.target }}/release/agy-updater" "dist/${PKG}/"
+          cp packaging/agy-updater.desktop "dist/${PKG}/"
+          cp assets/antigravity.svg "dist/${PKG}/agy-updater.svg"
+          cat <<'EOF' > "dist/${PKG}/install.sh"
+          #!/usr/bin/env bash
+          set -euo pipefail
+          DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+          mkdir -p "$HOME/.local/bin" "$HOME/.local/share/applications" "$HOME/.local/share/icons/hicolor/scalable/apps"
+          install -m 755 "$DIR/agy-updater" "$HOME/.local/bin/agy-updater"
+          install -m 644 "$DIR/agy-updater.svg" "$HOME/.local/share/icons/hicolor/scalable/apps/agy-updater.svg"
+          sed "s|^Exec=.*|Exec=$HOME/.local/bin/agy-updater %f|" "$DIR/agy-updater.desktop" > "$HOME/.local/share/applications/agy-updater.desktop"
+          chmod 755 "$HOME/.local/share/applications/agy-updater.desktop"
+          echo "Installed agy-updater to $HOME/.local/bin/agy-updater"
+          EOF
+          chmod +x "dist/${PKG}/install.sh"
+          tar -czf "dist/${PKG}.tar.gz" -C dist "${PKG}"
+          rm -rf "dist/${PKG}"
+
+      - name: Package .deb
+        run: |
+          cargo install cargo-deb --locked
+          cargo deb --no-build --target ${{ matrix.target }} -o dist/
+
+      - name: Package .rpm
+        run: |
+          cargo install cargo-generate-rpm --locked
+          cargo generate-rpm --target ${{ matrix.target }} -o dist/
+
+      - name: Package .AppImage
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          APPDIR="dist/AppDir"
+          mkdir -p "${APPDIR}/usr/bin" "${APPDIR}/usr/share/applications" "${APPDIR}/usr/share/icons/hicolor/scalable/apps"
+          cp "target/${{ matrix.target }}/release/agy-updater" "${APPDIR}/usr/bin/agy-updater"
+          cp packaging/agy-updater.desktop "${APPDIR}/agy-updater.desktop"
+          cp packaging/agy-updater.desktop "${APPDIR}/usr/share/applications/agy-updater.desktop"
+          cp assets/antigravity.svg "${APPDIR}/agy-updater.svg"
+          cp assets/antigravity.svg "${APPDIR}/usr/share/icons/hicolor/scalable/apps/agy-updater.svg"
+          ln -sf agy-updater.svg "${APPDIR}/.DirIcon"
+          cat <<'EOF' > "${APPDIR}/AppRun"
+          #!/bin/sh
+          HERE="$(dirname "$(readlink -f "$0")")"
+          exec "$HERE/usr/bin/agy-updater" "$@"
+          EOF
+          chmod +x "${APPDIR}/AppRun"
+          curl -fsSL -o /tmp/appimagetool "https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-${{ matrix.appimage_arch }}.AppImage"
+          chmod +x /tmp/appimagetool
+          ARCH=${{ matrix.appimage_arch }} /tmp/appimagetool --appimage-extract-and-run "${APPDIR}" "dist/agy-updater-${TAG}-${{ matrix.appimage_arch }}.AppImage"
+          rm -rf "${APPDIR}"
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: dist-${{ matrix.arch }}
+          path: |
+            dist/*.tar.gz
+            dist/*.deb
+            dist/*.rpm
+            dist/*.AppImage
+
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+
+      - name: Generate checksums
+        run: |
+          cd artifacts
+          sha256sum * > SHA256SUMS.txt
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: artifacts/*
+          generate_release_notes: true

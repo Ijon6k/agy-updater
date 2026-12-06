@@ -1,0 +1,39 @@
+[package]
+name = "agy-updater"
+version = "0.1.0"
+edition = "2021"
+description = "Native Linux updater for Antigravity IDE and Desktop via .tar.gz drag-and-drop"
+license = "MIT"
+
+[dependencies]
+iced = { version = "0.13", default-features = false, features = ["tiny-skia", "tokio", "svg"] }
+flate2 = "1.0"
+tar = "0.4"
+rfd = { version = "0.15", default-features = false, features = ["xdg-portal", "tokio"] }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+tokio = { version = "1", features = ["rt-multi-thread", "process"] }
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+strip = true
+
+[package.metadata.deb]
+maintainer = "agy-updater contributors"
+section = "utils"
+priority = "optional"
+depends = "$auto"
+assets = [
+    ["target/release/agy-updater", "usr/bin/", "755"],
+    ["packaging/agy-updater.desktop", "usr/share/applications/", "644"],
+    ["assets/antigravity.svg", "usr/share/icons/hicolor/scalable/apps/agy-updater.svg", "644"],
+]
+
+[package.metadata.generate-rpm]
+assets = [
+    { source = "target/release/agy-updater", dest = "/usr/bin/agy-updater", mode = "755" },
+    { source = "packaging/agy-updater.desktop", dest = "/usr/share/applications/agy-updater.desktop", mode = "644" },
+    { source = "assets/antigravity.svg", dest = "/usr/share/icons/hicolor/scalable/apps/agy-updater.svg", mode = "644" },
+]
