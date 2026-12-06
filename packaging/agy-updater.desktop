@@ -1,0 +1,13 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Antigravity Updater
+GenericName=App Updater
+Comment=Update Antigravity IDE and Desktop from .tar.gz archives
+Exec=agy-updater %f
+Icon=agy-updater
+Terminal=false
+Categories=Utility;System;
+MimeType=application/x-compressed-tar;application/gzip;
+StartupNotify=true
+Keywords=antigravity;updater;tar;install;
